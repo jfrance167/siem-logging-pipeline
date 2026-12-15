@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import sys
 import time
 import urllib.parse
 import urllib.request
@@ -23,7 +24,8 @@ def query_loki(base_url: str, query: str) -> list[dict[str, object]]:
     if not isinstance(document, dict) or document.get("status") != "success":
         raise RuntimeError("Loki query did not succeed")
     data = document.get("data")
-    if not isinstance(data, dict) or not isinstance(data.get("result"), list):
+    if (not isinstance(data, dict) or data.get("resultType") != "vector"
+            or not isinstance(data.get("result"), list)):
         raise ValueError("Loki returned an invalid result")
     return data["result"]
 
@@ -34,6 +36,9 @@ def scalar_count(results: list[dict[str, object]]) -> int:
         value = item.get("value") if isinstance(item, dict) else None
         if not isinstance(value, list) or len(value) != 2 or not isinstance(value[1], str):
             raise ValueError("invalid count sample")
+        timestamp = value[0]
+        if type(timestamp) not in (int, float) or (isinstance(timestamp, float) and not math.isfinite(timestamp)):
+            raise ValueError("invalid sample timestamp")
         count = float(value[1])
         if not count.is_integer() or count < 0:
             raise ValueError("invalid event count")
@@ -72,8 +77,11 @@ def main() -> int:
     args = parser.parse_args()
     try:
         total, brute_force = verify(args.loki_url, args.attempts, args.delay, run_id=args.run_id)
-    except (ValueError, RuntimeError) as error:
+    except ValueError as error:
         parser.error(str(error))
+    except RuntimeError as error:
+        print(f"Error: {error}", file=sys.stderr)
+        return 1
     print(f"PASS: Loki contains {total} recent events; {brute_force} match the brute-force condition.")
     return 0
 

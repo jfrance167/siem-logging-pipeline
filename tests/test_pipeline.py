@@ -97,6 +97,31 @@ class VerificationTests(unittest.TestCase):
             self.assertEqual(verifier.verify("unused", 3, 0.01), (12, 7))
             self.assertEqual(sleep.call_count, 2)
 
+    def test_wrong_result_type_and_missing_sample_time_do_not_pass(self):
+        for result_type, timestamp in (("streams", 1), ("vector", None), ("vector", True)):
+            reply = {"status": "success", "data": {
+                "resultType": result_type, "result": [{"value": [timestamp, "7"]}],
+            }}
+            with self.subTest(reply=reply), patch.object(verifier, "request_json", return_value=reply):
+                with self.assertRaises(RuntimeError):
+                    verifier.verify("unused", 1, 0, run_id=RUN)
+
+    def test_valid_loki_vector_response(self):
+        reply = {"status": "success", "data": {
+            "resultType": "vector", "result": [{"metric": {}, "value": [1767225600.25, "7"]}],
+        }}
+        with patch.object(verifier, "request_json", return_value=reply):
+            self.assertEqual(verifier.verify("unused", 1, 0, run_id=RUN), (7, 7))
+
+    def test_cli_distinguishes_verification_failure_from_invalid_arguments(self):
+        with patch.object(sys, "argv", ["verify_pipeline.py", "--attempts", "1"]), \
+                patch.object(verifier, "query_loki", return_value=[]):
+            self.assertEqual(verifier.main(), 1)
+        with patch.object(sys, "argv", ["verify_pipeline.py", "--attempts", "0"]):
+            with self.assertRaises(SystemExit) as raised:
+                verifier.main()
+            self.assertEqual(raised.exception.code, 2)
+
     def test_invalid_request_and_counts(self):
         for raw in ("nan", "-1", "2.5", "inf"):
             with self.assertRaises(ValueError):
