@@ -36,7 +36,9 @@ def _event(base: datetime, index: int, *, username: str, source_ip: str,
     }
 
 
-def generate_events(mode: str, count: int, seed: int, base: datetime) -> list[dict[str, object]]:
+def generate_events(
+    mode: str, count: int, seed: int, base: datetime, *, legacy_count: bool = False
+) -> list[dict[str, object]]:
     if base.tzinfo is None:
         raise ValueError("base timestamp must include a timezone")
     rng = random.Random(seed)
@@ -44,6 +46,9 @@ def generate_events(mode: str, count: int, seed: int, base: datetime) -> list[di
 
     if mode in {"normal", "mixed"}:
         normal_count = count if mode == "normal" else max(5, count // 2)
+        if mode == "mixed" and not legacy_count:
+            # Reserve at least seven failures and five successes.
+            normal_count = max(5, count - max(7, count // 2))
         for index in range(normal_count):
             events.append(_event(
                 base, len(events), username=rng.choice(USERS),
@@ -85,6 +90,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--base-time", type=parse_timestamp)
     parser.add_argument("--output", type=Path, default=Path("/data/security-events.jsonl"))
     parser.add_argument("--append", action="store_true")
+    parser.add_argument("--legacy-count", action="store_true", help="use the original mixed split")
+    parser.add_argument("--run-id", type=uuid.UUID, help="fresh UUID to verify this generation only")
     return parser
 
 
@@ -124,10 +131,18 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     if not 1 <= args.count <= 10_000:
         raise SystemExit("--count must be between 1 and 10000")
-    # Keep the complete generated sequence in the recent past so Loki accepts
-    # every sample and time-window queries immediately include the attack burst.
-    base = args.base_time or datetime.now(timezone.utc) - timedelta(minutes=5)
-    events = generate_events(args.mode, args.count, args.seed, base)
+    now = datetime.now(timezone.utc)
+    events = generate_events(args.mode, args.count, args.seed, args.base_time or now,
+                             legacy_count=args.legacy_count)
+    if args.base_time is None:
+        # Fit even large batches in four minutes. Explicit replay times stay unchanged.
+        step_ms = min(20_000, 240_000 // max(1, len(events) - 1))
+        for back, event in enumerate(reversed(events)):
+            timestamp = now - timedelta(milliseconds=5_000 + back * step_ms)
+            event["timestamp"] = timestamp.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+    if args.run_id:
+        for event in events:
+            event["run_id"] = str(args.run_id)
     write_events(events, args.output, args.append)
     print(f"Wrote {len(events)} synthetic events to {args.output}")
     return 0
