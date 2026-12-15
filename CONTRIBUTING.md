@@ -12,7 +12,7 @@ python -W error -m unittest discover -s tests -v
 python scripts/generator.py --mode brute-force --count 7 --base-time 2026-01-01T00:00:00Z --output demo-events.jsonl
 ```
 
-Compilation should be silent and tests should finish with `OK`. The generator exits 0 and writes seven JSON lines. Each has a UTC `timestamp`, an `event_id`, a `source_ip`, the `brute_force` scenario and a `failure` outcome. Invalid CLI syntax exits 2. The frozen time lets you compare output offline. Use recent events for any separate live ingestion check.
+Compilation should be silent and tests should finish with `OK`. The generator exits 0 and writes seven JSON lines. Each has a UTC `timestamp`, an `event_id`, a `source_ip`, the `brute_force` scenario and a `failure` outcome. Invalid CLI syntax exits 2. The fixed timestamp makes the event times predictable. Supply `--run-id` with a fresh UUID to label events for a specific run. Use recent events for any separate live ingestion check.
 
 ## Before submitting
 
