@@ -73,20 +73,25 @@ Prerequisites: Docker Desktop with Compose and Python 3.10+.
 3. Generate mixed normal and brute-force events:
 
    ```powershell
-   docker compose --env-file .env run --rm generator --mode mixed --count 12
+   $runId = [guid]::NewGuid().ToString()
+   docker compose --env-file .env run --rm generator --mode mixed --count 12 --run-id $runId
    ```
 
 4. Verify ingestion and the detection threshold:
 
    ```powershell
-   python scripts\verify_pipeline.py
+   python scripts\verify_pipeline.py --run-id $runId
    ```
 
 5. Open [Grafana on localhost](http://localhost:3001), sign in as `admin`, and open **Security Operations / SIEM Logging Pipeline**.
 
 The Alloy component UI is available at [localhost:12345](http://localhost:12345), and Loki readiness is available at [localhost:3100/ready](http://localhost:3100/ready). Every published port binds only to `127.0.0.1`.
 
+Use a fresh UUID for each verification. Both commands still work without `--run-id` if you want to count all recent activity. The ID is a JSON field filtered at query time. It is never an indexed stream label.
+
 ## Generate individual scenarios
+
+Mixed mode produces the requested count with a minimum of 12 events (five normal and seven failures). Use `--legacy-count` to reproduce the old mixed split. Brute-force and password-spray mode retain their seven- and six-event minimums. Automatic timestamps fit within the last five minutes. Explicit `--base-time` retains 20-second spacing.
 
 ```powershell
 # Replace the log with routine activity
